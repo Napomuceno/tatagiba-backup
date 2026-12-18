@@ -1,0 +1,47 @@
+name: restore-check
+
+# Weekly restore test of the newest backup into a throwaway database. 07:00 UTC Sunday = 04:00 in Brasília.
+on:
+  schedule:
+    - cron: '0 7 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: postgres:17
+    services:
+      restore-db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: restore
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: install gpg and rclone
+        run: apt-get update -qq && apt-get install -y -qq gnupg rclone ca-certificates > /dev/null
+
+      - name: restore newest backup and compare tables
+        env:
+          RESTORE_URL: postgresql://postgres:restore@restore-db:5432/postgres
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RCLONE_CONF_CONTENT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          export RCLONE_CONFIG="$RUNNER_TEMP/rclone.conf"
+          printf '%s\n' "$RCLONE_CONF_CONTENT" > "$RCLONE_CONFIG"
+          bash scripts/restore-check.sh
