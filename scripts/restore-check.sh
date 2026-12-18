@@ -7,6 +7,7 @@
 #   RESTORE_URL        libpq URI of an EMPTY throwaway database (never production).
 #   BACKUP_PASSPHRASE  gpg passphrase.
 #   BACKUP_REMOTE      rclone source (default backup:tatagiba)
+#   BACKUP_FILE        optional file name to test instead of the newest one (no age check)
 set -euo pipefail
 
 : "${RESTORE_URL:?RESTORE_URL is required}"
@@ -17,12 +18,17 @@ fail() { echo "restore check FAILED: $1" >&2; exit 1; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-LATEST="$(rclone lsf --files-only "$REMOTE/daily" | grep -E '^tatagiba-[0-9]{4}-[0-9]{2}-[0-9]{2}\.dump\.gpg$' | sort | tail -n 1)"
-[ -n "$LATEST" ] || fail "no backup found"
-
-DAY="${LATEST#tatagiba-}"; DAY="${DAY%.dump.gpg}"
-AGE_DAYS=$(( ( $(date -u +%s) - $(date -u -d "$DAY" +%s) ) / 86400 ))
-[ "$AGE_DAYS" -le 2 ] || fail "newest backup is $LATEST ($AGE_DAYS days old)"
+LIST="$(rclone lsf --files-only "$REMOTE/daily" | grep -E '^tatagiba-[0-9]{4}-[0-9]{2}-[0-9]{2}\.dump\.gpg$' | sort)"
+if [ -n "${BACKUP_FILE:-}" ]; then
+  grep -qxF "$BACKUP_FILE" <<<"$LIST" || fail "$BACKUP_FILE not found"
+  LATEST="$BACKUP_FILE"
+else
+  LATEST="$(tail -n 1 <<<"$LIST")"
+  [ -n "$LATEST" ] || fail "no backup found"
+  DAY="${LATEST#tatagiba-}"; DAY="${DAY%.dump.gpg}"
+  AGE_DAYS=$(( ( $(date -u +%s) - $(date -u -d "$DAY" +%s) ) / 86400 ))
+  [ "$AGE_DAYS" -le 2 ] || fail "newest backup is $LATEST ($AGE_DAYS days old)"
+fi
 
 rclone copyto "$REMOTE/daily/$LATEST" "$WORK/backup.gpg"
 gpg --batch --quiet --pinentry-mode loopback --decrypt \

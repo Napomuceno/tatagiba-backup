@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: '0 7 * * 0'
   workflow_dispatch:
+    inputs:
+      file:
+        description: 'Arquivo a testar, ex. tatagiba-2026-12-14.dump.gpg (vazio = o mais novo)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -38,6 +43,7 @@ jobs:
 
       - name: restore newest backup and compare tables
         env:
+          BACKUP_FILE: ${{ inputs.file }}
           RESTORE_URL: postgresql://postgres:restore@restore-db:5432/postgres
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
           RCLONE_CONF_CONTENT: ${{ secrets.RCLONE_CONFIG }}
